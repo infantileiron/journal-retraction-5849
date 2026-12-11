@@ -1,6 +1,6 @@
 from collections import Counter
 
-from .editorial import cite, normalize_doi, notice_chain, phrase, weighted_terms, words
+from .editorial import canonical, cite, normalize_doi, notice_chain, paper_key, phrase, weighted_terms, words
 
 
 def evaluate(query, records, policy, context):
@@ -18,8 +18,7 @@ def evaluate(query, records, policy, context):
     doi = normalize_doi(text)
     by_id = {row["id"]: row for row in records}
     ranks, damaged = [], 0
-    document_frequency = Counter()
-    active = []
+    valid = []
     for row in records:
         if row.get("kind") != "article" or (year is not None and row.get("year") != year):
             continue
@@ -34,10 +33,21 @@ def evaluate(query, records, policy, context):
         except (KeyError, ValueError, TypeError):
             damaged += 1
             continue
-        document_frequency.update(terms_now.keys())
-        active.append((row, notice, terms_now))
+        valid.append((row, notice, terms_now))
+    # Holding cards from branch libraries share the original DOI: one paper keeps
+    # a single result entry and counts once toward term rarity, however many cards
+    # were filed. Distinct DOIs are distinct papers and each takes its own entry.
+    groups = {}
+    for entry in valid:
+        groups.setdefault(paper_key(entry[0]), []).append(entry)
+    active = [canonical(entries) for entries in groups.values()]
+    document_frequency = Counter()
     for row, notice, terms_now in active:
-        exact = text in (row["id"].casefold(), notice["id"].casefold() if notice else "") or doi and doi == row["doi"]
+        document_frequency.update(terms_now.keys())
+    for row, notice, terms_now in active:
+        record_doi = row.get("doi")
+        exact = text in (row["id"].casefold(), notice["id"].casefold() if notice else "") or (
+            doi is not None and isinstance(record_doi, str) and record_doi.casefold() == doi.casefold())
         matched = terms & terms_now.keys()
         if not exact and (doi or len(matched) < policy["minimum_hits"]):
             continue

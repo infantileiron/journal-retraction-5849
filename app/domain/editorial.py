@@ -55,6 +55,33 @@ def weighted_terms(row):
     return counter
 
 
+def paper_key(document):
+    # Branch holding cards copy title, authors and DOI from the original record,
+    # so a paper is identified by its DOI rather than by any single card number.
+    doi = document.get("doi")
+    if isinstance(doi, str) and doi.strip():
+        return "doi", doi.casefold()
+    return "id", document["id"]
+
+
+def _advancement(row):
+    revision = row.get("revision")
+    return (revision if type(revision) is int else 0, row.get("state") == "retracted")
+
+
+def canonical(entries):
+    # One paper (one DOI) is cited through its most editorially advanced record:
+    # highest revision, then a terminal retraction; ties keep the earliest record.
+    # A resynced old card can therefore never resurrect a superseded citation.
+    best = entries[0]
+    best_rank = _advancement(best[0])
+    for entry in entries[1:]:
+        rank = _advancement(entry[0])
+        if rank > best_rank:
+            best, best_rank = entry, rank
+    return best
+
+
 def cite(document, notice):
     if notice:
         return {"id": notice["id"], "article_id": document["id"], "doi": document["doi"],
